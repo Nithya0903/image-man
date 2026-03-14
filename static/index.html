@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Image Resizer</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: system-ui, sans-serif;
+      background: #f0f2f5;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+    }
+    .card {
+      background: white;
+      border-radius: 12px;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.1);
+      padding: 2rem;
+      width: 100%;
+      max-width: 480px;
+    }
+    h1 { font-size: 1.5rem; margin-bottom: 1.5rem; color: #1a1a2e; }
+    label { display: block; font-size: 0.875rem; font-weight: 600; margin-bottom: 0.4rem; color: #444; }
+    input[type="file"],
+    input[type="number"] {
+      width: 100%;
+      padding: 0.6rem 0.8rem;
+      border: 1px solid #d1d5db;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      margin-bottom: 1rem;
+    }
+    .row { display: flex; gap: 1rem; }
+    .row > div { flex: 1; }
+    .hint { font-size: 0.75rem; color: #888; margin-top: -0.7rem; margin-bottom: 1rem; }
+    button {
+      width: 100%;
+      padding: 0.75rem;
+      background: #4f46e5;
+      color: white;
+      border: none;
+      border-radius: 8px;
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+    button:hover { background: #4338ca; }
+    button:disabled { background: #a5b4fc; cursor: not-allowed; }
+    #preview-section { margin-top: 1.5rem; }
+    #preview-section h2 { font-size: 1rem; margin-bottom: 0.75rem; color: #444; }
+    #original-preview, #resized-preview {
+      max-width: 100%;
+      border-radius: 8px;
+      border: 1px solid #e5e7eb;
+    }
+    .previews { display: flex; gap: 1rem; flex-wrap: wrap; }
+    .preview-box { flex: 1; min-width: 150px; }
+    .preview-box span { font-size: 0.75rem; color: #888; display: block; margin-bottom: 0.3rem; }
+    #status { margin-top: 1rem; font-size: 0.875rem; color: #dc2626; }
+    #download-btn {
+      margin-top: 1rem;
+      background: #10b981;
+      display: none;
+    }
+    #download-btn:hover { background: #059669; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Image Resizer</h1>
+
+    <label for="image-input">Upload Image</label>
+    <input type="file" id="image-input" accept="image/*" />
+
+    <div class="row">
+      <div>
+        <label for="width-input">Width (px)</label>
+        <input type="number" id="width-input" placeholder="e.g. 800" min="1" />
+      </div>
+      <div>
+        <label for="height-input">Height (px)</label>
+        <input type="number" id="height-input" placeholder="e.g. 600" min="1" />
+      </div>
+    </div>
+    <p class="hint">Leave one blank to preserve aspect ratio.</p>
+
+    <button id="resize-btn">Resize Image</button>
+    <p id="status"></p>
+    <button id="download-btn">Download Resized Image</button>
+
+    <div id="preview-section" style="display:none">
+      <h2>Preview</h2>
+      <div class="previews">
+        <div class="preview-box">
+          <span>Original</span>
+          <img id="original-preview" />
+        </div>
+        <div class="preview-box">
+          <span>Resized</span>
+          <img id="resized-preview" />
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const fileInput = document.getElementById("image-input");
+    const widthInput = document.getElementById("width-input");
+    const heightInput = document.getElementById("height-input");
+    const resizeBtn = document.getElementById("resize-btn");
+    const downloadBtn = document.getElementById("download-btn");
+    const status = document.getElementById("status");
+    const previewSection = document.getElementById("preview-section");
+    const originalPreview = document.getElementById("original-preview");
+    const resizedPreview = document.getElementById("resized-preview");
+
+    let resizedBlob = null;
+    let resizedFilename = "resized.png";
+
+    fileInput.addEventListener("change", () => {
+      const file = fileInput.files[0];
+      if (file) {
+        const url = URL.createObjectURL(file);
+        originalPreview.src = url;
+        previewSection.style.display = "block";
+        resizedPreview.src = "";
+        downloadBtn.style.display = "none";
+        status.textContent = "";
+
+        const img = new Image();
+        img.onload = () => {
+          widthInput.value = img.naturalWidth;
+          heightInput.value = img.naturalHeight;
+        };
+        img.src = url;
+      }
+    });
+
+    resizeBtn.addEventListener("click", async () => {
+      const file = fileInput.files[0];
+      const width = widthInput.value;
+      const height = heightInput.value;
+
+      if (!file) { status.textContent = "Please select an image."; return; }
+      if (!width && !height) { status.textContent = "Enter at least width or height."; return; }
+
+      const formData = new FormData();
+      formData.append("file", file);
+      if (width) formData.append("width", width);
+      if (height) formData.append("height", height);
+
+      resizeBtn.disabled = true;
+      status.textContent = "Resizing...";
+
+      try {
+        const res = await fetch("/resize", { method: "POST", body: formData });
+        if (!res.ok) {
+          const msg = await res.text();
+          status.textContent = "Error: " + msg;
+          return;
+        }
+        resizedBlob = await res.blob();
+        const url = URL.createObjectURL(resizedBlob);
+        resizedPreview.src = url;
+
+        const disposition = res.headers.get("Content-Disposition") || "";
+        const match = disposition.match(/filename=(.+)/);
+        resizedFilename = match ? match[1] : "resized.png";
+
+        downloadBtn.style.display = "block";
+        status.textContent = "";
+      } catch (e) {
+        status.textContent = "Request failed: " + e.message;
+      } finally {
+        resizeBtn.disabled = false;
+      }
+    });
+
+    downloadBtn.addEventListener("click", () => {
+      if (!resizedBlob) return;
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(resizedBlob);
+      a.download = resizedFilename;
+      a.click();
+    });
+  </script>
+</body>
+</html>
